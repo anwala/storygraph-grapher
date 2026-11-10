@@ -361,7 +361,7 @@ def parallelNERNew(inputDict):
     spacy_doc = nlp( inputDict['text'] )
     doc_len = len(spacy_doc)
 
-    if( doc_len < 100 ):
+    if( doc_len < 100 ): # this should potentially be changed to just grab the full document length
         return {
             'entitiesList': [],
             'id': inputDict['id']
@@ -403,16 +403,26 @@ def parallelTextProcHelper(inputDict):
         'addTopKTermsFlag': paramsDict['addTopKTermsFlag']
     }
 
-    if( len(rss_content) > len(rss_summary) ):
-        html = rss_content
-        result['text_src'] = 'content'
-    else: 
-        html = rss_summary
-        result['text_src'] = 'summary'
-        
+    #clean both RSS texts and count tokens with the same English tokenizer the NER step uses
+    tokenizer = spacy.blank('en')
+    content_text = clean_html(rss_content, method='nltk')
+    summary_text = clean_html(rss_summary, method='nltk')
+    content_tokens = len(tokenizer(content_text))
+    summary_tokens = len(tokenizer(summary_text))
 
-    if( len(html) > 300 ):
-        result['text'] = clean_html(html, method='nltk')
+    if( content_tokens > summary_tokens ):
+        rss_text = content_text
+        rss_tokens = content_tokens
+        result['text_src'] = 'content'
+    else:
+        rss_text = summary_text
+        rss_tokens = summary_tokens
+        result['text_src'] = 'summary'
+
+
+    #RSS text with more than 100 tokens is enough for NER; otherwise fetch the page
+    if( rss_tokens > 100 ):
+        result['text'] = rss_text
     else:
         if( paramsDict['debugFlag'] and paramsDict['cacheFlag'] ):
             html = derefURICache( link )
