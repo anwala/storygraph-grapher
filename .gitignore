@@ -4,3 +4,8 @@ privateMaintainGraphs.py
 .DS_Store
 ._.DS_Store
 __pycache__
+data/
+data-*/
+run.log
+check_feed_dates.py
+run.log

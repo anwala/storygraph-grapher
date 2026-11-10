@@ -65,6 +65,56 @@ def localErrorHandler():
 
     genericErrorInfo(errorFile)
 
+def logEmptyField(field, reason, **details):
+
+    #logging only: prints an EMPTY_FIELD line and appends it to a daily file, must never stop a run
+    try:
+        line = f"EMPTY_FIELD field={field} reason={reason}"
+        for key, value in details.items():
+            line += f' {key}={value!r}' if isinstance(value, str) and ' ' in value else f' {key}={value}'
+
+        print(line, flush=True)
+
+        if( len(globalConfig['graphName']) == 0 ):
+            return
+
+        emptyFolder = f"{args.data_path}logs/{globalConfig['graphName']}/empty-fields/"
+        os.makedirs(emptyFolder, exist_ok=True)
+
+        now = datetime.utcnow()
+        with open(f"{emptyFolder}empty-fields-{now.strftime('%Y-%m-%d')}.txt", 'a') as outfile:
+            outfile.write( now.strftime('%Y-%m-%dT%H:%M:%SZ ') + line + '\n' )
+    except:
+        localErrorHandler()
+
+def getPageBlocker(html, title, link):
+
+    #logging only: guesses whether a downloaded page is a bot check instead of the article; '' if it doesn't look like one
+    try:
+        html = html.lower()
+        title = title.strip().lower()
+
+        if( title in ['just a moment...', 'attention required! | cloudflare'] or 'challenge-platform' in html or 'cf-chl' in html ):
+            return 'cloudflare'
+
+        if( 'access to this page has been denied' in title or 'px-captcha' in html or 'perimeterx' in html ):
+            return 'perimeterx'
+
+        if( 'captcha-delivery.com' in html or 'datadome' in html ):
+            return 'datadome'
+
+        if( 'captcha' in title or 'access denied' in title or 'are you a robot' in title ):
+            return 'unknown'
+
+        #a small page titled with just the site name, e.g. 'nytimes.com', is usually a bot check
+        domain = getDomain(link)
+        if( len(html) < 2000 and domain != '' and title in [domain, 'www.' + domain] ):
+            return 'unknown'
+    except:
+        localErrorHandler()
+
+    return ''
+
 def setupDataFolder(dataPath):
 
     '''
@@ -180,11 +230,21 @@ def fetchLinksFromFeeds(uri, countOfLinksToGet=1, archiveRSSFlag=True, threadPoo
     #sort rss feed in reverse chronological order  - start
     for e in rssFeed.entries:
         parsed_date = ''
+        published = e.get('published', '')
         try:
-            parsed_date = parseDateStr(e.published)
+            #some feeds have entries without a published date; those sort last (same as before, without logging an error)
+            parsed_date = parseDateStr( published )
             parsed_date = '' if parsed_date is None else parsed_date.strftime('%Y-%m-%dT%H:%M:%S')
         except:
             localErrorHandler()
+            logEmptyField('published', 'parse_error', feed=uri, link=e.get('link', ''), value=published)
+
+        if( published == '' ):
+            #list the date-like fields the entry does have, to see if another one could be used
+            dateFields = [ k for k in e.keys() if 'date' in k or k in ['updated', 'created', 'expired'] ]
+            logEmptyField('published', 'missing_in_entry', feed=uri, link=e.get('link', ''), date_fields=','.join(dateFields))
+        elif( parsed_date == '' ):
+            logEmptyField('published', 'unparseable', feed=uri, link=e.get('link', ''), value=published)
         e['published_fmt'] = parsed_date
     rssFeed.entries = sorted(rssFeed.entries, key=lambda x: x['published_fmt'], reverse=True)
     #sort rss feed in reverse chronological order  - end
@@ -271,7 +331,7 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         
         if( len(links) == 0 ):
             globalConfig['failedFeeds'].append( rssDict['rss'].strip() )
-            print(f"FEED_FAILED graph={globalConfig['graphName']} feed={rssDict['rss'].strip()}", flush=True)
+            print(f"FEED_FAILED feed={rssDict['rss'].strip()}", flush=True)
 
         for uriDict in links:
             
@@ -318,7 +378,7 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         if( delta.seconds < 1 ):
             throttle = 1
 
-    print(f"FEED_SUMMARY graph={globalConfig['graphName']} total={len(rssLinks)} ok={len(rssLinks) - len(globalConfig['failedFeeds'])} failed={len(globalConfig['failedFeeds'])}", flush=True)
+    print(f"FEED_SUMMARY total={len(rssLinks)} ok={len(rssLinks) - len(globalConfig['failedFeeds'])} failed={len(globalConfig['failedFeeds'])}", flush=True)
 
     #rename first instance of source with multiple instance as source-0 - start
     for domain in sourcesToRename:
@@ -421,7 +481,7 @@ def parallelTextProcHelper(inputDict):
 
 
     #RSS text with more than 100 tokens is enough for NER; otherwise fetch the page
-    if( rss_tokens > 100 ):
+    if( rss_tokens >= 100 ):
         result['text'] = rss_text
     else:
         if( paramsDict['debugFlag'] and paramsDict['cacheFlag'] ):
@@ -432,10 +492,24 @@ def parallelTextProcHelper(inputDict):
         result['text'] = clean_html(html)
         result['title'] = extractPageTitleFromHTML(html)
         result['favicon'] = extractFavIconFromHTML(html, link)
-        
-    
+
+
     result['text'] = sanitizeText( result['text'] )
-    
+
+    #logging only - start
+    if( not result['text'] ):
+        if( rss_tokens >= 100 ):
+            logEmptyField('text', 'rss_text_empty_after_sanitize', link=link, rss_tokens=rss_tokens)
+        elif( not html ):
+            logEmptyField('text', 'page_download_empty', link=link, rss_tokens=rss_tokens)
+        else:
+            blocker = getPageBlocker(html, result['title'], link)
+            if( blocker != '' ):
+                logEmptyField('text', 'page_blocked', link=link, blocker=blocker, rss_tokens=rss_tokens, page_chars=len(html), page_title=result['title'])
+            else:
+                logEmptyField('text', 'no_text_extracted_from_page', link=link, rss_tokens=rss_tokens, page_chars=len(html), page_title=result['title'])
+    #logging only - end
+
     return result
 
 def textProcPipeline(sources, paramsDict):
@@ -821,7 +895,22 @@ def getPassSummary(graphName, feedCount, storiesGraph):
         failedFeeds = globalConfig.get('failedFeeds', [])
 
         for story in noEntityStories:
-            print(f"ARTICLE_NO_ENTITIES graph={graphName} url={story.get('link', '')}", flush=True)
+            print(f"ARTICLE_NO_ENTITIES url={story.get('link', '')}", flush=True)
+
+            #same tokenizer and 100-token cutoff as the NER step (parallelNERNew)
+            text = story.get('text', '') or ''
+            tokens = len(spacy.blank('en')(text))
+            if( len(text) == 0 ):
+                reason = 'no_text'
+            elif( tokens < 100 ):
+                reason = 'under_100_tokens'
+            else:
+                reason = 'none_found'
+            logEmptyField('entities', reason, link=story.get('link', ''), tokens=tokens, text_chars=len(text))
+
+        for story in nodes:
+            if( len(story.get('title', '').strip()) == 0 ):
+                logEmptyField('title', 'no_title_in_feed_or_page', link=story.get('link', ''))
 
         summary = f"feeds_ok={feedCount - len(failedFeeds)} feeds_failed={len(failedFeeds)}"
         summary += f" stories={len(nodes)} stories_no_entities={len(noEntityStories)} links={len(storiesGraph.get('links', []))}"

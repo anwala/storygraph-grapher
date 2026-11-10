@@ -1,11 +1,13 @@
-version: '2'
-
 services:
   grapher:
     image: storygraph-grapher:latest
-    #restart: always
     build:
       context: .
-    command: './genStoryGraph.py --stay-alive'
+    # One pass, then exit (same as the Kubernetes CronJob)
+    command: './genStoryGraph.py'
+    environment:
+      # Print logs as they happen
+      - PYTHONUNBUFFERED=1
     volumes:
-      - ~/storygraph-grapher/data:/data
+      # Output (graphs/, logs/) goes to ./data next to this file
+      - ./data:/data
