@@ -1,0 +1,32 @@
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521dfe5d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521e6ee3c0>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521deeab90>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def6f50>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def3d20>)
+2026-11-05T21-44-56
+	genStoryGraph.py, 184, (<class 'AttributeError'>, AttributeError("object has no attribute 'published'"), <traceback object at 0x74521def5780>)

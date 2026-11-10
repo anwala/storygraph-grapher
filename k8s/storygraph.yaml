@@ -1,0 +1,54 @@
+# Fill in every <PLACEHOLDER> before applying (grep '<' k8s/storygraph.yaml)
+#
+# For minikube:
+#   <STORAGE_CLASS>      standard
+#   <STORAGE_SIZE>       1Gi
+#   <IMAGE>              storygraph-grapher:latest   (after: minikube image load storygraph-grapher:latest)
+#   <IMAGE_PULL_POLICY>  Never                       (use the loaded image, don't pull from a registry)
+#
+# On a real cluster, use the cluster's storage class and a registry image, e.g.
+# <registry>/storygraph-grapher:<version> with IfNotPresent.
+
+# Output storage: graphs/ and logs/ end up here (mounted at /data)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: storygraph-data
+spec:
+  storageClassName: <STORAGE_CLASS>
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: <STORAGE_SIZE>
+---
+# One pass every 10 minutes; a new pass won't start while the last one is still running
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: storygraph-grapher
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: grapher
+              image: <IMAGE>
+              imagePullPolicy: <IMAGE_PULL_POLICY>
+              command: ["./genStoryGraph.py"]
+              env:
+                # Print logs as they happen, so kubectl logs shows them live
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: storygraph-data

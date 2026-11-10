@@ -1,9 +1,6 @@
 version: '2'
 
 services:
-  stanfordcorenlp:
-    image: anwala/stanfordcorenlp
-    #restart: always
   grapher:
     image: storygraph-grapher:latest
     #restart: always
@@ -11,4 +8,4 @@ services:
       context: .
     command: './genStoryGraph.py --stay-alive'
     volumes:
-      - /data/anwala/IMLS/StoryGraph:/data
+      - ~/storygraph-grapher/data:/data

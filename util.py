@@ -1050,85 +1050,6 @@ def get_spacy_entities(spacy_ents, top_k_terms=[], base_ref_date=datetime.now(),
 
     return final_ents
 
-#iso8601Date: YYYY-MM-DDTHH:MM:SS
-def nlpGetEntitiesFromText(text, host='localhost', iso8601Date='', labelLst=['PERSON','LOCATION','ORGANIZATION','DATE','MONEY','PERCENT','TIME'], params=None):
-
-    if( text == '' ):
-        return []
-
-    if( params is None ):
-        params = {}
-
-    iso8601Date = iso8601Date.strip()
-
-    #set default params - start
-    params.setdefault('normalizedTimeNER', False)
-    params.setdefault('listEntityContainer', True)#false means dict
-    #set default params - start
-
-    '''
-    if( params['normalizedTimeNER'] ):
-        if( iso8601Date == '' ):
-            iso8601Date = getNowTime().replace(' ', 'T')
-    else:
-        iso8601Date = ''
-    '''
-
-    labelLst = set(labelLst)
-    if( len(iso8601Date) != 0 ):
-        iso8601Date = ',"date":"' + iso8601Date + '"'
-
-    request = host + ':9000/?properties={"annotators":"entitymentions","outputFormat":"json"' + iso8601Date + '}'
-    entities = []
-    dedupSet = set()
-
-    try:
-        output = check_output(['wget', '-q', '-O', '-', '--post-data', text, request])
-        parsed = json.loads(output.decode('utf-8'))
-        #dumpJsonToFile( 'ner_output.json', parsed )#for debugging 
-
-        if( 'sentences' not in parsed ):
-            return []
-
-        for sent in parsed['sentences']:
-            
-            if( 'entitymentions' not in sent ):
-                continue
-
-            for entity in sent['entitymentions']:
-
-                #text is entity, ner is entity class
-                dedupKey = entity['text'] + entity['ner']
-                
-                if( entity['text'] == '' or dedupKey in dedupSet or entity['ner'] not in labelLst ):
-                    continue
-                    
-                #debug - start
-                if( entity['ner'] == 'DATE' or entity['ner'] == 'TIME' ):
-                    if( params['normalizedTimeNER'] and 'normalizedNER' in entity ):
-                        #attempt to parse date
-                        parsedDate = genericParseDate( entity['normalizedNER'][:10] )
-                        if( parsedDate is not None ):
-                            entity['text'] = parsedDate.isoformat()[:19]
-                        else:
-                            entity['text'] = ''
-                            continue
-                #debug - end
-                    
-                if( params['listEntityContainer'] ):
-                    entities.append( [entity['text'], entity['ner']] )
-                else:
-                    entities.append({
-                        'label': entity['ner'],
-                        'entity': entity['text']
-                    })
-                
-                dedupSet.add(dedupKey)
-    except:
-        genericErrorInfo()
-
-    return entities
-
 def sanitizeText(text):
 
     #UnicodeEncodeError: 'utf-8' codec can't encode character '\ud83d' in position 3507: surrogates not allowed
@@ -1254,52 +1175,6 @@ def genericParseDate(dateStr):
         pass
 
     return None
-
-def nlpIsServerOn(host='localhost', port='9000'):
-
-    try:
-        response = requests.head('http://' + host +':' + port + '/')
-        
-        if( response.status_code == 200 ):
-            return True
-        else:
-            return False
-
-    except:
-        genericErrorInfo()
-
-    return False
-
-def nlpServerStartStop(msg='start'):
-
-    if( msg == 'start' ):
-        try:
-            if( nlpIsServerOn() ):
-                print('\tCoreNLP Server already on - no-op')
-            else:
-                print('\tStarting CoreNLP Server')
-                #docker run --rm -d -p 9000:9000 --name stanfordcorenlp anwala/stanfordcorenlp
-                check_output([
-                    'docker', 
-                    'run', 
-                    '--rm', 
-                    '-d', 
-                    '-p', 
-                    '9000:9000', 
-                    '--name',
-                    'stanfordcorenlp',
-                    'anwala/stanfordcorenlp'
-                ])
-
-                #warm up server (preload libraries, so subsequent responses are quicker)
-                nlpGetEntitiesFromText('A quick brown fox jumped over the lazy dog')
-        except:
-            genericErrorInfo()
-    elif( msg == 'stop' ):
-        try:
-            check_output(['docker', 'rm', '-f', 'stanfordcorenlp'])
-        except:
-            genericErrorInfo()
 
 def parseStrDate(strDate):
 

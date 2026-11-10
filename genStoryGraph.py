@@ -36,7 +36,6 @@ from util import getDedupKeyForURI
 from util import getDictFromFile
 from util import getDomain
 from util import getFromDict
-from util import getHashForText
 from util import get_spacy_entities
 from util import get_top_k_terms
 from util import getURIHash
@@ -65,6 +64,24 @@ def localErrorHandler():
         errorFile = logFolder + 'errors.txt'
 
     genericErrorInfo(errorFile)
+
+def setupDataFolder(dataPath):
+
+    '''
+        Creates the output folders in the data folder, so nothing has to be set up before the first run.
+        Exits early if the data folder is not writable, instead of failing later in the run.
+    '''
+
+    for folder in ['graphs', 'logs']:
+        try:
+            os.makedirs(dataPath + folder, exist_ok=True)
+        except:
+            sys.exit(f'ERROR: could not create {dataPath}{folder}/ (check that the data folder exists and is writable): {sys.exc_info()[1]}')
+
+    if( os.access(dataPath, os.W_OK) is False ):
+        sys.exit(f'ERROR: data folder {dataPath} is not writable')
+
+    print('\tdata folder ready:', dataPath)
 
 def workingFolder():
     return dirname(abspath(__file__)) + '/'
@@ -215,6 +232,8 @@ def fetchLinksFromFeeds(uri, countOfLinksToGet=1, archiveRSSFlag=True, threadPoo
 
 def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=True, threadPoolCount=5):
 
+    globalConfig['failedFeeds'] = []
+
     if( len(rssLinks) == 0 or maxLinksToExtractPerSource < 1 ):
         return {}, {}
 
@@ -250,6 +269,10 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         prevNow = datetime.now()        
         links, rssFeed = fetchLinksFromFeeds(rssDict['rss'].strip(), maxLinksToExtractPerSource, archiveRSSFlag=archiveRSSFlag, threadPoolCount=threadPoolCount)
         
+        if( len(links) == 0 ):
+            globalConfig['failedFeeds'].append( rssDict['rss'].strip() )
+            print(f"FEED_FAILED graph={globalConfig['graphName']} feed={rssDict['rss'].strip()}", flush=True)
+
         for uriDict in links:
             
             uriDict['link'] = uriDict['link'].strip()
@@ -294,6 +317,9 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         delta = datetime.now() - prevNow
         if( delta.seconds < 1 ):
             throttle = 1
+
+    print(f"FEED_SUMMARY graph={globalConfig['graphName']} total={len(rssLinks)} ok={len(rssLinks) - len(globalConfig['failedFeeds'])} failed={len(globalConfig['failedFeeds'])}", flush=True)
+
     #rename first instance of source with multiple instance as source-0 - start
     for domain in sourcesToRename:
         domainLink = sourcesDict[domain]['link']
@@ -590,9 +616,6 @@ def censorGraphStories(sources):
     if( len(sources) == 0 ):
         return {}
 
-    if( 'config' in sources ):
-        del sources['config']
-
     for i in range(0, len(sources['nodes'])):
         if( 'entities' in sources['nodes'][i] ):
             del sources['nodes'][i]['entities']
@@ -764,18 +787,8 @@ def genGraph(defaultConfig, config):
     #config['rss-feeds'] = {}#domainRSSFeedsDict
     sources['timestamp'] = datetime.utcnow().isoformat() + 'Z'
 
-    #create accessible config - start
-    configJsonStr = json.dumps(config)
-    configHashname = getHashForText(configJsonStr)
-    configFilename = f'{args.data_path}generic/config-versions/' + configHashname + '.json'
-    
-    if( os.path.exists(configFilename) == False ):
-        config['timestamp'] = sources['timestamp']
-        dumpJsonToFile( configFilename, config )
+    passSummary = getPassSummary( config['name'], len(config['feed-parameters']['feeds']), sources )
 
-    sources['config'] = '/files/config/' + config['name'] + '/' + configHashname + '/'
-    #create accessible config - start
-    
     if( config['censor-flag'] ):
         sources = censorGraphStories(sources)
 
@@ -787,6 +800,44 @@ def genGraph(defaultConfig, config):
     }
     
     writeGraph( settings, sources )
+    writePassSummary( settings, passSummary )
+
+def getPassSummary(graphName, feedCount, storiesGraph):
+
+    #logging only: must never stop a graph from being written
+    try:
+        nodes = storiesGraph.get('nodes', [])
+        noEntityStories = [ n for n in nodes if len(n.get('entities', [])) == 0 ]
+        failedFeeds = globalConfig.get('failedFeeds', [])
+
+        for story in noEntityStories:
+            print(f"ARTICLE_NO_ENTITIES graph={graphName} url={story.get('link', '')}", flush=True)
+
+        summary = f"feeds_ok={feedCount - len(failedFeeds)} feeds_failed={len(failedFeeds)}"
+        summary += f" stories={len(nodes)} stories_no_entities={len(noEntityStories)} links={len(storiesGraph.get('links', []))}"
+        summary += f" failed_feeds={','.join(failedFeeds)}"
+        return summary
+    except:
+        localErrorHandler()
+
+    return ''
+
+def writePassSummary(settings, passSummary):
+
+    #logging only: appends one line per pass to a daily file, must never fail the job
+    try:
+        if( len(passSummary) == 0 ):
+            return
+
+        summaryFolder = f"{args.data_path}logs/{settings['name']}/summaries/"
+        os.makedirs(summaryFolder, exist_ok=True)
+
+        #same UTC date as the folders under graphs/
+        date = settings['timestamp'].split('T')[0]
+        with open(f'{summaryFolder}summary-{date}.txt', 'a') as outfile:
+            outfile.write( settings['timestamp'].split('.')[0].rstrip('Z') + 'Z ' + passSummary + '\n' )
+    except:
+        localErrorHandler()
 
 def writeGraph(settings, sources):
 
@@ -900,7 +951,7 @@ def recusiveGetAllKeys(myDict, count=0, parents=[]):
 def getGenericArgs():
     parser = argparse.ArgumentParser(formatter_class=lambda prog: argparse.HelpFormatter(prog, max_help_position=30), description='Generate storygraphs')
     
-    parser.add_argument('-p', '--data-path', default='/data/', help='Storage location (graphs, config, etc)')
+    parser.add_argument('-p', '--data-path', default='/data/', help='Storage location for output (graphs, logs)')
     parser.add_argument('-l', '--stay-alive', action='store_true', help='Run continuously in infinite loop')
     
     return parser
@@ -912,24 +963,26 @@ if __name__ == "__main__":
     
     args.data_path = args.data_path.strip()
     args.data_path = args.data_path if args.data_path.endswith('/') else args.data_path + '/'
+    setupDataFolder(args.data_path)
 
     while( True ):
 
-        allParameters = getConfigParameters( f'{args.data_path}generic/serviceClusterStories.config.json' )
+        mainConfigPath = workingFolder() + 'config/settings.json'
+        allParameters = getConfigParameters( mainConfigPath )
+        if( len(allParameters) == 0 ):
+            sys.exit(f'ERROR: could not load config from {mainConfigPath} (missing, empty, or invalid JSON). See README for how to set up the config folder.')
+
         prevNow = datetime.now()
         
-        for job in allParameters['jobs']:
-            try:
-                childConfigPath = f'{args.data_path}graph-cursors/' + job['config']
-                print('\tchildConfigPath:', childConfigPath)
+        try:
+            feedsConfigPath = workingFolder() + 'config/feeds.json'
+            print('\tfeedsConfigPath:', feedsConfigPath)
 
-                childConfig = getConfigParameters( childConfigPath )
-                globalConfig['graphName'] = childConfig['name']
-                genGraph( allParameters['default-config'], childConfig )
-            except:
-                localErrorHandler()
-
-            #print('\nDEBUG - site 0' * 100)
+            feedsConfig = getConfigParameters( feedsConfigPath )
+            globalConfig['graphName'] = feedsConfig['name']
+            genGraph( allParameters['default-config'], feedsConfig )
+        except:
+            localErrorHandler()
     
         delta = datetime.now() - prevNow
         print('\tdelta seconds:', delta.seconds)

@@ -1,0 +1,88 @@
+{
+      "name": "polar-media-consensus-graph",
+      "annotation": "event-cluster",
+      "debug-flag": false,
+      "censor-flag": false,
+      "feed-parameters":
+      {
+            "max-extract-links-count": 5,
+            "feeds":
+            [
+                  {
+                        "rss": "https://www.politicususa.com/feed",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://www.vox.com/rss/index.xml",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://chaski.huffpost.com/us/auto/vertical/politics",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://www.ms.now/category/news/feed",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://www.washingtonpost.com/arcio/rss/category/national/",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "http://rss.cnn.com/rss/cnn_topstories.rss",
+                        "custom": {"node-details": {"type": "center", "color": "mediumorchid", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://rss.politico.com/politics-news.xml",
+                        "custom": {"node-details": {"type": "center", "color": "mediumorchid", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://abcnews.go.com/abcnews/topstories",
+                        "custom": {"node-details": {"type": "center", "color": "mediumorchid", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://thehill.com/rss/syndicator/19109",
+                        "custom": {"node-details": {"type": "center", "color": "mediumorchid", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://feeds.feedburner.com/realclearpolitics/qlMj",
+                        "custom": {"node-details": {"type": "center", "color": "mediumorchid", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://www.washingtonexaminer.com/section/news/feed",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://moxie.foxnews.com/google-publisher/latest.xml",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://feeds.feedburner.com/dailycaller",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://www.westernjournal.com/feed/",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "https://feeds.feedburner.com/breitbart",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  },
+                  {
+                        "rss": "http://www.thegatewaypundit.com/feed/",
+                        "custom": {"node-details": {"type": "right", "color": "red", "annotation": "polarity"}}
+                  }
+            ],
+            "old-feeds":
+            [
+                  {
+                        "rss": "https://www.dailykos.com/user/main/rss.xml",
+                        "custom": {"node-details": {"type": "left", "color": "blue", "annotation": "polarity"}}
+                  }
+            ]
+      }
+}
