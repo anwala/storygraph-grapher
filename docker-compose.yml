@@ -1,6 +1,6 @@
 services:
   grapher:
-    image: storygraph-grapher:latest
+    image: acnwala/storygraph-grapher:latest
     build:
       context: .
     # One pass, then exit (same as the Kubernetes CronJob)

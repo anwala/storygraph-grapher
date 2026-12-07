@@ -15,3 +15,5 @@ preshed==3.0.9
 blis==0.7.11
 srsly==2.4.8
 thinc==8.0.17
+# dateparser 0.7.4 calls .localize() on tzlocal's zone; tzlocal 3+ returns zoneinfo zones without it
+tzlocal==2.1

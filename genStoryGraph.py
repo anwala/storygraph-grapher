@@ -10,9 +10,11 @@ import json
 import math
 import os
 import re
+import shutil
 import spacy
 import sys
 import time
+import util
 
 from datetime import datetime
 from dateparser import parse as parseDateStr
@@ -51,19 +53,58 @@ globalConfig = {'graphName': ''}
 #experiment - start
 #experiment - end
 
+def getDailyLogFolder(date=''):
+
+    #logs/<graph name>/<UTC date>/ holds errors.txt, summary.txt and empty-fields.txt; '' until the graph name is known
+    if( len(globalConfig['graphName']) == 0 ):
+        return ''
+
+    if( len(date) == 0 ):
+        date = datetime.utcnow().strftime('%Y-%m-%d')
+
+    logFolder = f"{args.data_path}logs/{globalConfig['graphName']}/{date}/"
+    os.makedirs(logFolder, exist_ok=True)
+
+    return logFolder
+
+def getErrorFile():
+
+    #also used by util.genericErrorInfo, so errors caught in util.py reach errors.txt too
+    try:
+        logFolder = getDailyLogFolder()
+        return logFolder + 'errors.txt' if logFolder != '' else ''
+    except:
+        return ''
+
+def createErrorFile():
+
+    #logging only: an empty errors.txt means the pass ran and nothing was caught
+    try:
+        errorFile = getErrorFile()
+        if( errorFile != '' ):
+            open(errorFile, 'a').close()
+    except:
+        pass
+
+def pruneLogFolders(keepDays=7):
+
+    #keeps the newest keepDays day folders under logs/<graph name>/ and deletes the rest; graphs/ is never touched
+    try:
+        if( len(globalConfig['graphName']) == 0 ):
+            return
+
+        graphLogFolder = f"{args.data_path}logs/{globalConfig['graphName']}/"
+        dayFolders = sorted([ f for f in os.listdir(graphLogFolder) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', f) and os.path.isdir(graphLogFolder + f) ])
+
+        for f in dayFolders[:-keepDays]:
+            print('\tpruneLogFolders(): deleting old log folder', graphLogFolder + f, flush=True)
+            shutil.rmtree(graphLogFolder + f)
+    except:
+        localErrorHandler()
+
 def localErrorHandler():
-    
-    logFolder = ''
-    errorFile = ''
 
-    if( len(globalConfig['graphName']) != 0 ):
-        logFolder = f'{args.data_path}logs/' + globalConfig['graphName'] + '/'
-        os.makedirs(logFolder, exist_ok=True)
-
-    if( len(logFolder) != 0 ):
-        errorFile = logFolder + 'errors.txt'
-
-    genericErrorInfo(errorFile)
+    genericErrorInfo( getErrorFile() )
 
 def logEmptyField(field, reason, **details):
 
@@ -75,14 +116,12 @@ def logEmptyField(field, reason, **details):
 
         print(line, flush=True)
 
-        if( len(globalConfig['graphName']) == 0 ):
+        logFolder = getDailyLogFolder()
+        if( logFolder == '' ):
             return
 
-        emptyFolder = f"{args.data_path}logs/{globalConfig['graphName']}/empty-fields/"
-        os.makedirs(emptyFolder, exist_ok=True)
-
         now = datetime.utcnow()
-        with open(f"{emptyFolder}empty-fields-{now.strftime('%Y-%m-%d')}.txt", 'a') as outfile:
+        with open(f'{logFolder}empty-fields.txt', 'a') as outfile:
             outfile.write( now.strftime('%Y-%m-%dT%H:%M:%SZ ') + line + '\n' )
     except:
         localErrorHandler()
@@ -885,6 +924,8 @@ def genGraph(defaultConfig, config):
     
     writeGraph( settings, sources )
     writePassSummary( settings, passSummary )
+    createErrorFile()
+    pruneLogFolders( config["log-days-to-keep"] )
 
 def getPassSummary(graphName, feedCount, storiesGraph):
 
@@ -928,12 +969,12 @@ def writePassSummary(settings, passSummary):
         if( len(passSummary) == 0 ):
             return
 
-        summaryFolder = f"{args.data_path}logs/{settings['name']}/summaries/"
-        os.makedirs(summaryFolder, exist_ok=True)
-
         #same UTC date as the folders under graphs/
-        date = settings['timestamp'].split('T')[0]
-        with open(f'{summaryFolder}summary-{date}.txt', 'a') as outfile:
+        logFolder = getDailyLogFolder( settings['timestamp'].split('T')[0] )
+        if( logFolder == '' ):
+            return
+
+        with open(f'{logFolder}summary.txt', 'a') as outfile:
             outfile.write( settings['timestamp'].split('.')[0].rstrip('Z') + 'Z ' + passSummary + '\n' )
     except:
         localErrorHandler()
@@ -1063,6 +1104,8 @@ if __name__ == "__main__":
     args.data_path = args.data_path.strip()
     args.data_path = args.data_path if args.data_path.endswith('/') else args.data_path + '/'
     setupDataFolder(args.data_path)
+    #send errors caught in util.py to the same errors.txt
+    util.defaultErrorFile = getErrorFile
 
     while( True ):
 

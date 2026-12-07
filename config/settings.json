@@ -8,6 +8,7 @@
 		"censor-flag": false,
 		"cache-html-flag": false,
 		"clust-skip-ent-classes": [],
+		"log-days-to-keep": 7,
 		"annotator": "event-cluster",
 		"output-folder": "static/graphs/generic-graph/",
 

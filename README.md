@@ -1,58 +1,72 @@
 # [storygraph-grapher](http://storygraph.cs.odu.edu/)
-Git repo for storygraph graph generator
+Builds the StoryGraph news graphs. Each pass reads a set of RSS feeds, takes the newest stories from each, extracts their entities (people, places, organizations, dates and so on), and links stories that share enough entities. The graph for each pass is added to that day's file in the data folder.
 
-## Config
-The grapher reads its config from the ```config``` folder, which is built into the image:
+## Before you run it
+Check these values first. Everything not listed here can stay as it is.
 
-| File | Contents |
-|---|---|
-| ```config/settings.json``` | Settings, such as the interval between runs and the similarity thresholds |
-| ```config/feeds.json``` | The graph's name, which names its output folders, plus the RSS feeds and each feed's political leaning |
+### `docker-compose.yml`
+| Line | Default | Change it when |
+|---|---|---|
+| `image:` | `acnwala/storygraph-grapher:latest` | You push the image to a different Docker Hub account or registry |
+| `volumes:` | `./data:/data` | You want the output somewhere other than `./data`. Change the left side only: `/your/path:/data` |
+| `command:` | `./genStoryGraph.py` (one pass, then exit) | You want it to keep running. Use `./genStoryGraph.py --stay-alive` to repeat a pass every 10 minutes |
 
-Changing the config means rebuilding the image.
+### `k8s/storygraph.yaml`
+| Line | Default | Change it when |
+|---|---|---|
+| `claimName:` | `<CLAIM_NAME>` | **Always.** Set it to an existing PersistentVolumeClaim for the data folder. About 10Gi is enough: graphs grow about 16MB a day. Don't share a claim with another app |
+| `image:` | `acnwala/storygraph-grapher:latest` | Same as in `docker-compose.yml` |
+| `schedule:` | `"*/10 * * * *"` (every 10 minutes) | You want passes more or less often |
 
-```clust-skip-ent-classes``` in ```settings.json``` is an empty placeholder, so get the production value from the maintainer for real deployments.
+### `config/settings.json`
+| Setting | Default | Change it when |
+|---|---|---|
+| `clust-skip-ent-classes` | `[]` | **For production.** It's a placeholder, so get the real value from the maintainer |
+| `log-days-to-keep` | `7` | You want more or fewer days of logs kept |
 
-## Data folder
-The grapher writes its output to the data folder, which is ```/data``` in the container. It creates ```graphs/``` and ```logs/``` on startup, so nothing needs to be set up beforehand, but the folder must be writable. docker-compose.yml mounts ```./data``` next to the compose file. To put the output somewhere else, change the host side of the ```grapher``` volume:
+`config/feeds.json` holds the graph's name (it names the output folders), the RSS feeds, and each feed's political leaning. The config is built into the image, so after changing either config file, [update the image](#update-the-image).
 
-```yaml
-volumes:
-  - /host/path/to/data:/data
+## Run it
+**Docker Compose**, one pass:
+```
+docker compose pull              # or "docker compose build" to build from this folder
+docker compose run --rm grapher
 ```
 
-## To build/run images/containers
-docker-compose runs a single pass and exits, the same as the Kubernetes CronJob in ```k8s/```:
-
+**Kubernetes**, a CronJob that runs one pass on the schedule and never two at once:
 ```
-.../storygraph-grapher$ docker-compose build
-.../storygraph-grapher$ docker-compose run --rm grapher
-```
-
-To keep it running and repeat at the interval set in the config (10 minutes in the sample) instead:
-
-```
-.../storygraph-grapher$ docker-compose run --rm grapher ./genStoryGraph.py --stay-alive
+kubectl apply -f k8s/storygraph.yaml
+kubectl create job --from=cronjob/storygraph-grapher first-run   # run a pass now instead of waiting
+kubectl logs -f job/first-run
 ```
 
-Each pass asks the Internet Archive to save every RSS feed it reads. If a save fails, the grapher reads the live feed instead.
-
-## To check how a run went
-A clean exit does not mean a run worked, because the grapher logs most errors and carries on. These are written while it runs:
-
-| Where | What |
-|---|---|
-| Container logs: ```FEED_FAILED``` | A feed that returned no links |
-| Container logs: ```FEED_SUMMARY``` | Feed totals for the pass |
-| Container logs: ```ARTICLE_NO_ENTITIES``` | A story with no entities, so it can't link to other stories. This happens when it has no text, or under 100 tokens of it. |
-| Container logs: ```EMPTY_FIELD``` | A field that came out empty, and why. ```field``` is ```published```, ```text```, ```entities``` or ```title```, and ```reason``` says what happened, such as ```missing_in_entry```, ```page_download_empty```, ```page_blocked``` (a bot check instead of the article; ```blocker``` names it when it can tell) or ```under_100_tokens```. |
-| ```logs/<graph name>/empty-fields/empty-fields-<date>.txt``` | Every ```EMPTY_FIELD``` line, with a timestamp. Dates are UTC. |
-| ```logs/<graph name>/summaries/summary-<date>.txt``` | One line per finished pass, with feed and story counts and any failed feeds. Dates are UTC. |
-| ```logs/<graph name>/errors.txt``` | Errors caught during runs |
-
-Paths are relative to the data folder. A missing line in the daily summary means that pass did not finish. Also check that new files are appearing in ```graphs/```, because a failed graph write can still produce a summary line.
-
-## To shutdown container
+## Update the image
+After changing the code or the config, rebuild and push. Pushing needs a login with access to the account in `image:`.
 ```
-.../storygraph-grapher$ docker-compose down
+docker login
+docker compose build
+docker compose push
 ```
+The CronJob pulls the image on every pass, so it uses the new image from the next pass on, with no redeploy.
+
+## Output
+The data folder is `/data` in the container: the `volumes:` path with Docker Compose, the claim on Kubernetes. The grapher creates everything in it.
+```
+graphs/<graph name>/<YYYY>/<MM>/<DD>/graphs-<date>.jsonl.gz   one line per pass, never deleted
+logs/<graph name>/<date>/summary.txt                         one line per finished pass
+logs/<graph name>/<date>/errors.txt                          errors caught during passes
+logs/<graph name>/<date>/empty-fields.txt                    fields that came out empty, and why
+```
+Dates are UTC. Only the newest `log-days-to-keep` days of logs are kept.
+
+## Check how a run went
+The grapher logs errors and carries on, so a clean exit doesn't mean a pass worked. Check:
+
+- **`summary.txt`**, for example `feeds_ok=15 feeds_failed=1 stories=70 stories_no_entities=23 links=38 failed_feeds=...`. A missing line means the pass didn't finish.
+- **`errors.txt`**. It's created empty at the end of each pass, so an empty file means nothing was caught.
+- **The container logs**, for these lines:
+  - `FEED_FAILED`: a feed returned no stories.
+  - `ARTICLE_NO_ENTITIES`: a story with no entities, so it can't link to others.
+  - `EMPTY_FIELD`: a field that came out empty, with a `reason`, such as `page_blocked` (the site returned a bot check instead of the article), `missing_in_entry` or `under_100_tokens`.
+
+Each pass also asks the Internet Archive to save every feed it reads. When the save fails, which is often a rate limit, the grapher reads the live feed instead.

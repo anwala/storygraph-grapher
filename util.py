@@ -1113,7 +1113,16 @@ def parallelTask(jobsLst, threadCount=5):
 
     return resLst
 
+#set by genStoryGraph.py: returns the errors.txt path used when no errOutfileName is given
+defaultErrorFile = None
+
 def genericErrorInfo(errOutfileName='', errPrefix=''):
+    if( len(errOutfileName.strip()) == 0 and defaultErrorFile is not None ):
+        try:
+            errOutfileName = defaultErrorFile()
+        except:
+            errOutfileName = ''
+
     exc_type, exc_obj, exc_tb = sys.exc_info()
     fname = os.path.split(exc_tb.tb_frame.f_code.co_filename)[1]
     errorMessage = fname + ', ' + str(exc_tb.tb_lineno)  + ', ' + str(sys.exc_info())

@@ -10,3 +10,8 @@ privateMaintainGraphs.py
 ._.DS_Store
 __pycache__
 data
+data-*
+run.log
+k8s
+check_feed_dates.py
+cookie.txt
