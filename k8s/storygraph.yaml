@@ -1,0 +1,29 @@
+# Before applying: set <CLAIM_NAME> below to an existing PersistentVolumeClaim for the data folder
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: storygraph-grapher
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: grapher
+              image: acnwala/storygraph-grapher:latest
+              imagePullPolicy: Always
+              command: ["./genStoryGraph.py"]
+              env:
+                - name: PYTHONUNBUFFERED
+                  value: "1"
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: <CLAIM_NAME>

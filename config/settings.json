@@ -1,0 +1,37 @@
+{
+	"default-config":
+	{
+		"name": "generic-graph",
+		"history-count": 1440,
+		"sleep-seconds": 600,
+		"debug-flag": false,
+		"censor-flag": false,
+		"cache-html-flag": false,
+		"clust-skip-ent-classes": [],
+		"log-days-to-keep": 7,
+		"annotator": "event-cluster",
+		"output-folder": "static/graphs/generic-graph/",
+
+		"entity-parameters":
+		{
+			"add-title-class": true,
+			"add-top-k-terms-flag": 10,
+			"thread-pool-count": 5
+		},
+		"graph-parameters":
+		{
+			"graph-building-thresholds":
+			{
+				"similarity-metric": "weighted-jaccard-overlap",
+				"jaccard-weight": 0.30
+			},
+			"event-thresholds":
+			{
+				"min-avg-degree": 3,
+				"min-unique-source-count": 3
+			},
+			"max-iterations": 100,
+			"min-sim": 0.30
+		}
+	}
+}

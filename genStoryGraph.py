@@ -10,9 +10,11 @@ import json
 import math
 import os
 import re
+import shutil
 import spacy
 import sys
 import time
+import util
 
 from datetime import datetime
 from dateparser import parse as parseDateStr
@@ -36,7 +38,6 @@ from util import getDedupKeyForURI
 from util import getDictFromFile
 from util import getDomain
 from util import getFromDict
-from util import getHashForText
 from util import get_spacy_entities
 from util import get_top_k_terms
 from util import getURIHash
@@ -52,19 +53,124 @@ globalConfig = {'graphName': ''}
 #experiment - start
 #experiment - end
 
+def getDailyLogFolder(date=''):
+
+    #logs/<graph name>/<UTC date>/ holds errors.txt, summary.txt and empty-fields.txt; '' until the graph name is known
+    if( len(globalConfig['graphName']) == 0 ):
+        return ''
+
+    if( len(date) == 0 ):
+        date = datetime.utcnow().strftime('%Y-%m-%d')
+
+    logFolder = f"{args.data_path}logs/{globalConfig['graphName']}/{date}/"
+    os.makedirs(logFolder, exist_ok=True)
+
+    return logFolder
+
+def getErrorFile():
+
+    #also used by util.genericErrorInfo, so errors caught in util.py reach errors.txt too
+    try:
+        logFolder = getDailyLogFolder()
+        return logFolder + 'errors.txt' if logFolder != '' else ''
+    except:
+        return ''
+
+def createErrorFile():
+
+    #logging only: an empty errors.txt means the pass ran and nothing was caught
+    try:
+        errorFile = getErrorFile()
+        if( errorFile != '' ):
+            open(errorFile, 'a').close()
+    except:
+        pass
+
+def pruneLogFolders(keepDays=7):
+
+    #keeps the newest keepDays day folders under logs/<graph name>/ and deletes the rest; graphs/ is never touched
+    try:
+        if( len(globalConfig['graphName']) == 0 ):
+            return
+
+        graphLogFolder = f"{args.data_path}logs/{globalConfig['graphName']}/"
+        dayFolders = sorted([ f for f in os.listdir(graphLogFolder) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', f) and os.path.isdir(graphLogFolder + f) ])
+
+        for f in dayFolders[:-keepDays]:
+            print('\tpruneLogFolders(): deleting old log folder', graphLogFolder + f, flush=True)
+            shutil.rmtree(graphLogFolder + f)
+    except:
+        localErrorHandler()
+
 def localErrorHandler():
-    
-    logFolder = ''
-    errorFile = ''
 
-    if( len(globalConfig['graphName']) != 0 ):
-        logFolder = f'{args.data_path}logs/' + globalConfig['graphName'] + '/'
-        os.makedirs(logFolder, exist_ok=True)
+    genericErrorInfo( getErrorFile() )
 
-    if( len(logFolder) != 0 ):
-        errorFile = logFolder + 'errors.txt'
+def logEmptyField(field, reason, **details):
 
-    genericErrorInfo(errorFile)
+    #logging only: prints an EMPTY_FIELD line and appends it to a daily file, must never stop a run
+    try:
+        line = f"EMPTY_FIELD field={field} reason={reason}"
+        for key, value in details.items():
+            line += f' {key}={value!r}' if isinstance(value, str) and ' ' in value else f' {key}={value}'
+
+        print(line, flush=True)
+
+        logFolder = getDailyLogFolder()
+        if( logFolder == '' ):
+            return
+
+        now = datetime.utcnow()
+        with open(f'{logFolder}empty-fields.txt', 'a') as outfile:
+            outfile.write( now.strftime('%Y-%m-%dT%H:%M:%SZ ') + line + '\n' )
+    except:
+        localErrorHandler()
+
+def getPageBlocker(html, title, link):
+
+    #logging only: guesses whether a downloaded page is a bot check instead of the article; '' if it doesn't look like one
+    try:
+        html = html.lower()
+        title = title.strip().lower()
+
+        if( title in ['just a moment...', 'attention required! | cloudflare'] or 'challenge-platform' in html or 'cf-chl' in html ):
+            return 'cloudflare'
+
+        if( 'access to this page has been denied' in title or 'px-captcha' in html or 'perimeterx' in html ):
+            return 'perimeterx'
+
+        if( 'captcha-delivery.com' in html or 'datadome' in html ):
+            return 'datadome'
+
+        if( 'captcha' in title or 'access denied' in title or 'are you a robot' in title ):
+            return 'unknown'
+
+        #a small page titled with just the site name, e.g. 'nytimes.com', is usually a bot check
+        domain = getDomain(link)
+        if( len(html) < 2000 and domain != '' and title in [domain, 'www.' + domain] ):
+            return 'unknown'
+    except:
+        localErrorHandler()
+
+    return ''
+
+def setupDataFolder(dataPath):
+
+    '''
+        Creates the output folders in the data folder, so nothing has to be set up before the first run.
+        Exits early if the data folder is not writable, instead of failing later in the run.
+    '''
+
+    for folder in ['graphs', 'logs']:
+        try:
+            os.makedirs(dataPath + folder, exist_ok=True)
+        except:
+            sys.exit(f'ERROR: could not create {dataPath}{folder}/ (check that the data folder exists and is writable): {sys.exc_info()[1]}')
+
+    if( os.access(dataPath, os.W_OK) is False ):
+        sys.exit(f'ERROR: data folder {dataPath} is not writable')
+
+    print('\tdata folder ready:', dataPath)
 
 def workingFolder():
     return dirname(abspath(__file__)) + '/'
@@ -163,11 +269,21 @@ def fetchLinksFromFeeds(uri, countOfLinksToGet=1, archiveRSSFlag=True, threadPoo
     #sort rss feed in reverse chronological order  - start
     for e in rssFeed.entries:
         parsed_date = ''
+        published = e.get('published', '')
         try:
-            parsed_date = parseDateStr(e.published)
+            #some feeds have entries without a published date; those sort last (same as before, without logging an error)
+            parsed_date = parseDateStr( published )
             parsed_date = '' if parsed_date is None else parsed_date.strftime('%Y-%m-%dT%H:%M:%S')
         except:
             localErrorHandler()
+            logEmptyField('published', 'parse_error', feed=uri, link=e.get('link', ''), value=published)
+
+        if( published == '' ):
+            #list the date-like fields the entry does have, to see if another one could be used
+            dateFields = [ k for k in e.keys() if 'date' in k or k in ['updated', 'created', 'expired'] ]
+            logEmptyField('published', 'missing_in_entry', feed=uri, link=e.get('link', ''), date_fields=','.join(dateFields))
+        elif( parsed_date == '' ):
+            logEmptyField('published', 'unparseable', feed=uri, link=e.get('link', ''), value=published)
         e['published_fmt'] = parsed_date
     rssFeed.entries = sorted(rssFeed.entries, key=lambda x: x['published_fmt'], reverse=True)
     #sort rss feed in reverse chronological order  - end
@@ -215,6 +331,8 @@ def fetchLinksFromFeeds(uri, countOfLinksToGet=1, archiveRSSFlag=True, threadPoo
 
 def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=True, threadPoolCount=5):
 
+    globalConfig['failedFeeds'] = []
+
     if( len(rssLinks) == 0 or maxLinksToExtractPerSource < 1 ):
         return {}, {}
 
@@ -250,6 +368,10 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         prevNow = datetime.now()        
         links, rssFeed = fetchLinksFromFeeds(rssDict['rss'].strip(), maxLinksToExtractPerSource, archiveRSSFlag=archiveRSSFlag, threadPoolCount=threadPoolCount)
         
+        if( len(links) == 0 ):
+            globalConfig['failedFeeds'].append( rssDict['rss'].strip() )
+            print(f"FEED_FAILED feed={rssDict['rss'].strip()}", flush=True)
+
         for uriDict in links:
             
             uriDict['link'] = uriDict['link'].strip()
@@ -294,6 +416,9 @@ def getSourcesFromRSS(rssLinks, maxLinksToExtractPerSource=1, archiveRSSFlag=Tru
         delta = datetime.now() - prevNow
         if( delta.seconds < 1 ):
             throttle = 1
+
+    print(f"FEED_SUMMARY total={len(rssLinks)} ok={len(rssLinks) - len(globalConfig['failedFeeds'])} failed={len(globalConfig['failedFeeds'])}", flush=True)
+
     #rename first instance of source with multiple instance as source-0 - start
     for domain in sourcesToRename:
         domainLink = sourcesDict[domain]['link']
@@ -335,7 +460,7 @@ def parallelNERNew(inputDict):
     spacy_doc = nlp( inputDict['text'] )
     doc_len = len(spacy_doc)
 
-    if( doc_len < 100 ):
+    if( doc_len < 100 ): # this should potentially be changed to just grab the full document length
         return {
             'entitiesList': [],
             'id': inputDict['id']
@@ -377,16 +502,26 @@ def parallelTextProcHelper(inputDict):
         'addTopKTermsFlag': paramsDict['addTopKTermsFlag']
     }
 
-    if( len(rss_content) > len(rss_summary) ):
-        html = rss_content
-        result['text_src'] = 'content'
-    else: 
-        html = rss_summary
-        result['text_src'] = 'summary'
-        
+    #clean both RSS texts and count tokens with the same English tokenizer the NER step uses
+    tokenizer = spacy.blank('en')
+    content_text = clean_html(rss_content, method='nltk')
+    summary_text = clean_html(rss_summary, method='nltk')
+    content_tokens = len(tokenizer(content_text))
+    summary_tokens = len(tokenizer(summary_text))
 
-    if( len(html) > 300 ):
-        result['text'] = clean_html(html, method='nltk')
+    if( content_tokens > summary_tokens ):
+        rss_text = content_text
+        rss_tokens = content_tokens
+        result['text_src'] = 'content'
+    else:
+        rss_text = summary_text
+        rss_tokens = summary_tokens
+        result['text_src'] = 'summary'
+
+
+    #RSS text with more than 100 tokens is enough for NER; otherwise fetch the page
+    if( rss_tokens >= 100 ):
+        result['text'] = rss_text
     else:
         if( paramsDict['debugFlag'] and paramsDict['cacheFlag'] ):
             html = derefURICache( link )
@@ -396,10 +531,24 @@ def parallelTextProcHelper(inputDict):
         result['text'] = clean_html(html)
         result['title'] = extractPageTitleFromHTML(html)
         result['favicon'] = extractFavIconFromHTML(html, link)
-        
-    
+
+
     result['text'] = sanitizeText( result['text'] )
-    
+
+    #logging only - start
+    if( not result['text'] ):
+        if( rss_tokens >= 100 ):
+            logEmptyField('text', 'rss_text_empty_after_sanitize', link=link, rss_tokens=rss_tokens)
+        elif( not html ):
+            logEmptyField('text', 'page_download_empty', link=link, rss_tokens=rss_tokens)
+        else:
+            blocker = getPageBlocker(html, result['title'], link)
+            if( blocker != '' ):
+                logEmptyField('text', 'page_blocked', link=link, blocker=blocker, rss_tokens=rss_tokens, page_chars=len(html), page_title=result['title'])
+            else:
+                logEmptyField('text', 'no_text_extracted_from_page', link=link, rss_tokens=rss_tokens, page_chars=len(html), page_title=result['title'])
+    #logging only - end
+
     return result
 
 def textProcPipeline(sources, paramsDict):
@@ -590,9 +739,6 @@ def censorGraphStories(sources):
     if( len(sources) == 0 ):
         return {}
 
-    if( 'config' in sources ):
-        del sources['config']
-
     for i in range(0, len(sources['nodes'])):
         if( 'entities' in sources['nodes'][i] ):
             del sources['nodes'][i]['entities']
@@ -764,18 +910,8 @@ def genGraph(defaultConfig, config):
     #config['rss-feeds'] = {}#domainRSSFeedsDict
     sources['timestamp'] = datetime.utcnow().isoformat() + 'Z'
 
-    #create accessible config - start
-    configJsonStr = json.dumps(config)
-    configHashname = getHashForText(configJsonStr)
-    configFilename = f'{args.data_path}generic/config-versions/' + configHashname + '.json'
-    
-    if( os.path.exists(configFilename) == False ):
-        config['timestamp'] = sources['timestamp']
-        dumpJsonToFile( configFilename, config )
+    passSummary = getPassSummary( config['name'], len(config['feed-parameters']['feeds']), sources )
 
-    sources['config'] = '/files/config/' + config['name'] + '/' + configHashname + '/'
-    #create accessible config - start
-    
     if( config['censor-flag'] ):
         sources = censorGraphStories(sources)
 
@@ -787,6 +923,61 @@ def genGraph(defaultConfig, config):
     }
     
     writeGraph( settings, sources )
+    writePassSummary( settings, passSummary )
+    createErrorFile()
+    pruneLogFolders( config["log-days-to-keep"] )
+
+def getPassSummary(graphName, feedCount, storiesGraph):
+
+    #logging only: must never stop a graph from being written
+    try:
+        nodes = storiesGraph.get('nodes', [])
+        noEntityStories = [ n for n in nodes if len(n.get('entities', [])) == 0 ]
+        failedFeeds = globalConfig.get('failedFeeds', [])
+
+        for story in noEntityStories:
+            print(f"ARTICLE_NO_ENTITIES url={story.get('link', '')}", flush=True)
+
+            #same tokenizer and 100-token cutoff as the NER step (parallelNERNew)
+            text = story.get('text', '') or ''
+            tokens = len(spacy.blank('en')(text))
+            if( len(text) == 0 ):
+                reason = 'no_text'
+            elif( tokens < 100 ):
+                reason = 'under_100_tokens'
+            else:
+                reason = 'none_found'
+            logEmptyField('entities', reason, link=story.get('link', ''), tokens=tokens, text_chars=len(text))
+
+        for story in nodes:
+            if( len(story.get('title', '').strip()) == 0 ):
+                logEmptyField('title', 'no_title_in_feed_or_page', link=story.get('link', ''))
+
+        summary = f"feeds_ok={feedCount - len(failedFeeds)} feeds_failed={len(failedFeeds)}"
+        summary += f" stories={len(nodes)} stories_no_entities={len(noEntityStories)} links={len(storiesGraph.get('links', []))}"
+        summary += f" failed_feeds={','.join(failedFeeds)}"
+        return summary
+    except:
+        localErrorHandler()
+
+    return ''
+
+def writePassSummary(settings, passSummary):
+
+    #logging only: appends one line per pass to a daily file, must never fail the job
+    try:
+        if( len(passSummary) == 0 ):
+            return
+
+        #same UTC date as the folders under graphs/
+        logFolder = getDailyLogFolder( settings['timestamp'].split('T')[0] )
+        if( logFolder == '' ):
+            return
+
+        with open(f'{logFolder}summary.txt', 'a') as outfile:
+            outfile.write( settings['timestamp'].split('.')[0].rstrip('Z') + 'Z ' + passSummary + '\n' )
+    except:
+        localErrorHandler()
 
 def writeGraph(settings, sources):
 
@@ -900,7 +1091,7 @@ def recusiveGetAllKeys(myDict, count=0, parents=[]):
 def getGenericArgs():
     parser = argparse.ArgumentParser(formatter_class=lambda prog: argparse.HelpFormatter(prog, max_help_position=30), description='Generate storygraphs')
     
-    parser.add_argument('-p', '--data-path', default='/data/', help='Storage location (graphs, config, etc)')
+    parser.add_argument('-p', '--data-path', default='/data/', help='Storage location for output (graphs, logs)')
     parser.add_argument('-l', '--stay-alive', action='store_true', help='Run continuously in infinite loop')
     
     return parser
@@ -912,24 +1103,28 @@ if __name__ == "__main__":
     
     args.data_path = args.data_path.strip()
     args.data_path = args.data_path if args.data_path.endswith('/') else args.data_path + '/'
+    setupDataFolder(args.data_path)
+    #send errors caught in util.py to the same errors.txt
+    util.defaultErrorFile = getErrorFile
 
     while( True ):
 
-        allParameters = getConfigParameters( f'{args.data_path}generic/serviceClusterStories.config.json' )
+        mainConfigPath = workingFolder() + 'config/settings.json'
+        allParameters = getConfigParameters( mainConfigPath )
+        if( len(allParameters) == 0 ):
+            sys.exit(f'ERROR: could not load config from {mainConfigPath} (missing, empty, or invalid JSON). See README for how to set up the config folder.')
+
         prevNow = datetime.now()
         
-        for job in allParameters['jobs']:
-            try:
-                childConfigPath = f'{args.data_path}graph-cursors/' + job['config']
-                print('\tchildConfigPath:', childConfigPath)
+        try:
+            feedsConfigPath = workingFolder() + 'config/feeds.json'
+            print('\tfeedsConfigPath:', feedsConfigPath)
 
-                childConfig = getConfigParameters( childConfigPath )
-                globalConfig['graphName'] = childConfig['name']
-                genGraph( allParameters['default-config'], childConfig )
-            except:
-                localErrorHandler()
-
-            #print('\nDEBUG - site 0' * 100)
+            feedsConfig = getConfigParameters( feedsConfigPath )
+            globalConfig['graphName'] = feedsConfig['name']
+            genGraph( allParameters['default-config'], feedsConfig )
+        except:
+            localErrorHandler()
     
         delta = datetime.now() - prevNow
         print('\tdelta seconds:', delta.seconds)

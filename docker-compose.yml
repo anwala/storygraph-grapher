@@ -1,14 +1,13 @@
-version: '2'
-
 services:
-  stanfordcorenlp:
-    image: anwala/stanfordcorenlp
-    #restart: always
   grapher:
-    image: storygraph-grapher:latest
-    #restart: always
+    image: acnwala/storygraph-grapher:latest
     build:
       context: .
-    command: './genStoryGraph.py --stay-alive'
+    # One pass, then exit (same as the Kubernetes CronJob)
+    command: './genStoryGraph.py'
+    environment:
+      # Print logs as they happen
+      - PYTHONUNBUFFERED=1
     volumes:
-      - /data/anwala/IMLS/StoryGraph:/data
+      # Output (graphs/, logs/) goes to ./data next to this file
+      - ./data:/data
